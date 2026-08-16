@@ -25,7 +25,7 @@ import dynamic from "next/dynamic";
 import confetti from "canvas-confetti";
 import { PROBLEMS_BY_SLUG } from "@/data/problems";
 import { DIFFICULTY_CONFIG, LANGUAGE_LABELS, MONACO_LANGUAGE_MAP } from "@/types/problem";
-import type { Problem, Language } from "@/types/problem";
+import type { Problem, Language, AnimationStep, InteractiveQuestion, DataStructureType, DataStructureState } from "@/types/problem";
 import { useAnimationStore } from "@/stores/animationStore";
 import { AnimationControls } from "@/components/visualization/AnimationControls";
 import { VisualizationPanel } from "@/components/visualization/VisualizationPanel";
@@ -55,6 +55,155 @@ const ALL_TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
 const AVAILABLE_LANGUAGES: Language[] = [
   "python", "javascript", "typescript", "java", "cpp", "go", "rust",
 ];
+
+function getFallbackQuestions(problem: Problem): InteractiveQuestion[] {
+  const time = problem.optimal.complexity.time || "O(N)";
+  const space = problem.optimal.complexity.space || "O(1)";
+  const category = problem.categories[0] || "Algorithm";
+  const pattern = problem.patterns[0] || category;
+
+  const baseQuestions = [
+    {
+      question: `What is the optimal time complexity to solve the "${problem.title}" problem?`,
+      options: ["O(N^2)", time, "O(1)", "O(N log N)"].filter((v, i, a) => a.indexOf(v) === i || v === time),
+      correctIndex: 0,
+      explanation: `The optimal approach solves this problem in ${time} time.`,
+    },
+    {
+      question: `What is the space complexity of the optimal solution?`,
+      options: ["O(N)", "O(N^2)", space, "O(log N)"].filter((v, i, a) => a.indexOf(v) === i || v === space),
+      correctIndex: 0,
+      explanation: `The space complexity is ${space} because of the memory allocation described in the complexity analysis.`,
+    },
+    {
+      question: `Which technique is primarily used in the optimal approach for "${problem.title}"?`,
+      options: ["Brute force iteration", "Randomized guess", pattern, "Recursion without memoization"].filter((v, i, a) => a.indexOf(v) === i || v === pattern),
+      correctIndex: 0,
+      explanation: `The optimal solution is based on the ${pattern} pattern.`,
+    }
+  ];
+
+  return baseQuestions.map(q => {
+    let targetVal = "";
+    if (q.explanation.includes("time")) targetVal = time;
+    else if (q.explanation.includes("space")) targetVal = space;
+    else targetVal = pattern;
+
+    let idx = q.options.indexOf(targetVal);
+    if (idx === -1) {
+      q.options.push(targetVal);
+      idx = q.options.length - 1;
+    }
+    return { ...q, correctIndex: idx };
+  });
+}
+
+function getFallbackAnimationSteps(problem: Problem, isOptimal: boolean): AnimationStep[] {
+  const approach = isOptimal ? problem.optimal : problem.bruteForce;
+  const complexity = approach.complexity;
+  
+  let dsType: DataStructureType = 'array';
+  const cats = problem.categories.map(c => c.toLowerCase());
+  if (cats.some(c => c.includes('string'))) dsType = 'array';
+  else if (cats.some(c => c.includes('tree'))) dsType = 'tree';
+  else if (cats.some(c => c.includes('list'))) dsType = 'linked-list';
+  else if (cats.some(c => c.includes('graph'))) dsType = 'graph';
+  else if (cats.some(c => c.includes('map') || c.includes('hash'))) dsType = 'hashmap';
+  else if (cats.some(c => c.includes('stack'))) dsType = 'stack';
+  else if (cats.some(c => c.includes('queue'))) dsType = 'queue';
+  else if (cats.some(c => c.includes('matrix'))) dsType = 'matrix';
+  else if (cats.some(c => c.includes('dynamic programming'))) dsType = 'dp-table';
+
+  let dsState: DataStructureState;
+  if (dsType === 'tree') {
+    dsState = {
+      type: 'tree',
+      label: 'Binary Tree',
+      root: {
+        value: 1,
+        left: { value: 2 },
+        right: { value: 3 }
+      }
+    };
+  } else if (dsType === 'linked-list') {
+    dsState = {
+      type: 'linked-list',
+      label: 'Linked List',
+      nodes: [
+        { value: 'Head' },
+        { value: 'Node 1' },
+        { value: 'Tail' }
+      ],
+      pointers: [{ nodeIndex: 0, label: 'curr', color: 'blue' }]
+    };
+  } else if (dsType === 'hashmap') {
+    dsState = {
+      type: 'hashmap',
+      label: 'Frequency Map / Cache',
+      entries: [
+        { key: 'key1', value: 'val1' },
+        { key: 'key2', value: 'val2' }
+      ]
+    };
+  } else if (dsType === 'dp-table') {
+    dsState = {
+      type: 'dp-table',
+      label: 'DP Table / Array',
+      values: [
+        [0, 1, 2],
+        [0, 1, 2]
+      ],
+      highlights: {}
+    };
+  } else {
+    dsState = {
+      type: 'array',
+      label: 'Input Data / Array',
+      values: [1, 2, 3, 4, 5],
+      highlights: { 0: 'bg-accent/20' },
+      pointers: [{ index: 0, label: 'i', color: 'blue' }]
+    };
+  }
+
+  return [
+    {
+      id: 1,
+      title: 'Initialize',
+      description: `Prepare inputs and variables for the ${isOptimal ? 'optimal' : 'brute force'} approach.`,
+      explanation: `We begin by initializing parameters. Time complexity is expected to be ${complexity.time}.`,
+      variables: { index: 0, result: 'null', state: 'init' },
+      dataStructures: [dsState]
+    },
+    {
+      id: 2,
+      title: 'Process Data',
+      description: `Iterate and apply ${problem.patterns[0] || 'algorithm logic'}.`,
+      explanation: approach.explanation.slice(0, 150) + '...',
+      variables: { index: 2, result: 'processing', state: 'active' },
+      dataStructures: [{
+        ...dsState,
+        ...((dsState.type === 'array') ? {
+          highlights: { 2: 'bg-emerald-500/20' },
+          pointers: [{ index: 2, label: 'i', color: 'green' }]
+        } : {})
+      } as any]
+    },
+    {
+      id: 3,
+      title: 'Compute and Return',
+      description: `Return the finalized solution meeting the ${complexity.space} space constraint.`,
+      explanation: `Successfully processed all elements. Space complexity used: ${complexity.space}.`,
+      variables: { index: 5, result: 'solved', state: 'done' },
+      dataStructures: [{
+        ...dsState,
+        ...((dsState.type === 'array') ? {
+          highlights: { 4: 'bg-emerald-500/20' },
+          pointers: [{ index: 4, label: 'done', color: 'green' }]
+        } : {})
+      } as any]
+    }
+  ];
+}
 
 export default function ProblemPage() {
   const params = useParams();
@@ -92,14 +241,16 @@ export default function ProblemPage() {
   // Set animation steps when mode changes
   useEffect(() => {
     if (problem) {
-      const steps = mode === "brute-force" ? problem.bruteForce.animationSteps : problem.optimal.animationSteps;
+      const steps = mode === "brute-force" 
+        ? (problem.bruteForce.animationSteps?.length ? problem.bruteForce.animationSteps : getFallbackAnimationSteps(problem, false))
+        : (problem.optimal.animationSteps?.length ? problem.optimal.animationSteps : getFallbackAnimationSteps(problem, true));
       if (steps) {
         setSteps(steps);
       }
     }
   }, [problem, mode, setSteps]);
 
-  const hasAnimations = problem && (problem.optimal.animationSteps && problem.optimal.animationSteps.length > 0);
+  const hasAnimations = true; // Always enable visualization page (with fallbacks if needed)
   const TABS = useMemo(() => {
     if (hasAnimations) return ALL_TABS;
     return ALL_TABS.filter(t => t.id !== "visualize");
@@ -281,7 +432,7 @@ export default function ProblemPage() {
                       <Target className="w-5 h-5 text-purple-400" />
                       Think Like an Interviewer
                     </h3>
-                    <InteractiveQuestions questions={problem.interactiveQuestions} />
+                    <InteractiveQuestions questions={problem.interactiveQuestions?.length ? problem.interactiveQuestions : getFallbackQuestions(problem)} />
                   </div>
 
                   {/* Interview Tips */}
